@@ -39,5 +39,17 @@ services:
       postgres:
         condition: service_healthy
 
+  frontend:
+    image: caddy:2-alpine
+    container_name: leakguard-lab5-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5174:80"
+    volumes:
+      - ./frontend/dist:/srv:ro
+      - ./deployment/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - api
+
 volumes:
   postgres_data:
