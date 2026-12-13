@@ -35,6 +35,14 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<TestAnalysisService>();
 builder.Services.AddScoped<ReportService>();
 
+builder.Services.AddHttpClient<GeminiReportService>(client =>
+{
+    client.BaseAddress = new Uri(
+        "https://generativelanguage.googleapis.com/");
+
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT key is missing.");
 
@@ -147,6 +155,7 @@ app.MapGet("/api/health/db", async (
 }).AllowAnonymous();
 
 app.Run();
+
 
 
 

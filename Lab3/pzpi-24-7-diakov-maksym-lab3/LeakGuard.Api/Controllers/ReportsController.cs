@@ -10,12 +10,14 @@ namespace LeakGuard.Api.Controllers;
 public class ReportsController(
     LeakGuardDbContext db,
     TestAnalysisService analysis,
-    ReportService reports) : ControllerBase
+    ReportService reports,
+    GeminiReportService gemini) : ControllerBase
 {
     [HttpGet("{id:guid}/report")]
     public async Task<IActionResult> GetReport(
         Guid id,
-        CancellationToken ct)
+        [FromQuery] bool useLlm = false,
+        CancellationToken ct = default)
     {
         var test = await db.ImmersionTests
             .AsNoTracking()
@@ -32,13 +34,33 @@ public class ReportsController(
             .Select(x => x.Id)
             .ToListAsync(ct);
 
+        var factualReport = reports.Generate(test, summary);
+
+        string? aiAnalysis = null;
+
+        if (useLlm && summary.MeasurementCount > 0)
+        {
+            aiAnalysis = await gemini.GenerateAsync(
+                factualReport, ct);
+        }
+
         return Ok(new
         {
             testId = id,
             generatedAt = DateTime.UtcNow,
-            generationMode = "deterministic",
-            report = reports.Generate(test, summary),
+
+            generationMode = aiAnalysis is not null
+                ? "gemini"
+                : "deterministic",
+
+            llmRequested = useLlm,
+
+            report = factualReport,
+
+            aiAnalysis,
+
             summary,
+
             measurementIds
         });
     }
