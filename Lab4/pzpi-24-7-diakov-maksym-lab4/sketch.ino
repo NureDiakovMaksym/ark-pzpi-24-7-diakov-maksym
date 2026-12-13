@@ -2,6 +2,10 @@
 #include <DHT.h>
 #include <Preferences.h>
 #include <math.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <sys/time.h>
 
 constexpr int DHT_PIN = 15;
 constexpr int WATER_PIN = 27;
@@ -43,6 +47,7 @@ uint32_t startedAt = 0;
 uint32_t lastMeasurementAt = 0;
 
 bool leakDetected = false;
+bool waterSinceSample = false;
 bool sensorError = false;
 bool lastStart = HIGH;
 bool lastStop = HIGH;
@@ -87,6 +92,9 @@ void printHelp() {
   Serial.println("DURATION 30000");
   Serial.println("EXPORT");
   Serial.println("RESET");
+  Serial.println("WIFI / PING / SERVER <URL>");
+  Serial.println("CA RESET / CA <chunk> / CA DONE");
+  Serial.println("TIME <unix seconds> / KEY <key> / SYNC");
   Serial.println("HELP");
 }
 
@@ -109,7 +117,8 @@ void captureMeasurement() {
   float temperature = dht.readTemperature();
   float humidity = dht.readHumidity();
 
-  bool water = digitalRead(WATER_PIN) == LOW;
+  bool water = digitalRead(WATER_PIN) == LOW || waterSinceSample;
+  if (water) waterSinceSample = true;
 
   if (water) {
     leakDetected = true;
@@ -131,6 +140,7 @@ void captureMeasurement() {
   m.waterDetected = water;
 
   measurements[measurementCount++] = m;
+  waterSinceSample = false;
 
   printMeasurement(m);
 
@@ -151,6 +161,7 @@ void startTest() {
 
   measurementCount = 0;
   leakDetected = false;
+  waterSinceSample = false;
   sensorError = false;
 
   startedAt = millis();
@@ -164,6 +175,7 @@ void startTest() {
   Serial.println("\n=== TEST STARTED ===");
 
   captureMeasurement();
+  lastMeasurementAt = millis();
 }
 
 void finishTest() {
@@ -172,6 +184,13 @@ void finishTest() {
     return;
   }
 
+  if (digitalRead(WATER_PIN) == LOW && (measurementCount == 0 || !measurements[measurementCount - 1].waterDetected)) waterSinceSample = true;
+  if (waterSinceSample) {
+    leakDetected = true;
+    digitalWrite(LEAK_LED, HIGH);
+    if (measurementCount > 0 && millis() - startedAt <= measurements[measurementCount - 1].elapsedMs) delay(1);
+    captureMeasurement();
+  }
   uint32_t elapsed = millis() - startedAt;
 
   state = State::Finished;
@@ -186,7 +205,8 @@ void finishTest() {
     Serial.println("Result: FAILED");
   } else if (sensorError ||
              measurementCount == 0 ||
-             elapsed < durationMs) {
+             elapsed < durationMs ||
+             measurements[measurementCount - 1].elapsedMs < durationMs) {
     Serial.println("Result: INCOMPLETE");
   } else {
     Serial.println("Result: PASSED");
@@ -235,6 +255,7 @@ void resetTest() {
   state = State::Idle;
   measurementCount = 0;
   leakDetected = false;
+  waterSinceSample = false;
   sensorError = false;
 
   digitalWrite(LEAK_LED, LOW);
@@ -270,9 +291,150 @@ void printStatus() {
                 sensorError ? "YES" : "NO");
 }
 
+String apiBase = "https://example.com";
+String deviceKey, caBody, caPem;
+
+bool connectWiFi() {
+  if (WiFi.status() == WL_CONNECTED) {
+    return true;
+  }
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin("Wokwi-GUEST", "", 6);
+
+  Serial.print("Connecting to WiFi");
+
+  uint32_t started = millis();
+
+  while (WiFi.status() != WL_CONNECTED) {
+    if (millis() - started >= 15000) {
+      Serial.println("\nERROR: WiFi timeout");
+      return false;
+    }
+
+    delay(250);
+    Serial.print(".");
+  }
+
+  Serial.println("\nWiFi connected");
+  Serial.println(WiFi.localIP());
+
+  return true;
+}
+
+void checkServer() {
+  if (!connectWiFi()) return;
+  WiFiClientSecure client;
+  client.setInsecure(); // Public health diagnostics only; no secrets.
+  client.setHandshakeTimeout(30);
+  HTTPClient http;
+  http.setConnectTimeout(20000);
+  http.setTimeout(30000);
+  if (!http.begin(client, apiBase)) return;
+  int code = http.GET();
+  Serial.printf("Server HTTP status: %d\n", code);
+  if (code > 0) Serial.println(http.getString());
+  else Serial.println(HTTPClient::errorToString(code));
+  http.end();
+}
+
+void syncMeasurements() {
+  if (state != State::Finished || measurementCount == 0 || sensorError) {
+    Serial.println("ERROR: Valid finished test required"); return;
+  }
+  if (deviceKey.length() != 64 || caPem.isEmpty() || time(nullptr) < 1700000000) {
+    Serial.println("ERROR: Configure KEY, CA and TIME first"); return;
+  }
+  if (!apiBase.startsWith("https://") || !apiBase.endsWith("/health")) {
+    Serial.println("ERROR: HTTPS gateway /health URL required"); return;
+  }
+  if (!connectWiFi()) return;
+  String payload;
+  if (!payload.reserve(measurementCount * 145 + 2)) {
+    Serial.println("ERROR: Insufficient memory"); return;
+  }
+  payload = "[";
+  for (int i = 0; i < measurementCount; i++) {
+    const Measurement& m = measurements[i];
+    if (i) payload += ',';
+    char entry[192];
+    int n = snprintf(entry, sizeof(entry),
+        "{\"sequenceNumber\":%lu,\"elapsedMs\":%lu,"
+        "\"temperature\":%.2f,\"humidity\":%.2f,"
+        "\"waterDetected\":%s}",
+        (unsigned long)m.sequence, (unsigned long)m.elapsedMs,
+        m.temperature, m.humidity, m.waterDetected ? "true" : "false");
+    if (n < 0 || n >= (int)sizeof(entry) || !payload.concat(entry)) {
+      Serial.println("ERROR: JSON serialization failed"); return;
+    }
+  }
+  payload += ']';
+  WiFiClientSecure client;
+  client.setCACert(caPem.c_str());
+  client.setHandshakeTimeout(30);
+  HTTPClient http;
+  http.setConnectTimeout(20000);
+  http.setTimeout(60000);
+  String url = apiBase.substring(0, apiBase.length() - 7) + "/sync";
+  if (!http.begin(client, url)) { Serial.println("ERROR: HTTP begin"); return; }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Device-Key", deviceKey);
+  int code = http.POST(payload);
+  Serial.printf("SYNC HTTP status: %d\n", code);
+  if (code > 0) Serial.println(http.getString());
+  else Serial.println(HTTPClient::errorToString(code));
+  if (code == 200) Serial.println("SYNC SUCCESS");
+  else Serial.println("SYNC FAILED; buffer retained");
+  http.end();
+}
+
 void handleCommand(String cmd) {
   cmd.trim();
+
+  String original = cmd;
+
   cmd.toUpperCase();
+
+  if (cmd == "SYNC" || cmd.startsWith("KEY ") || cmd.startsWith("CA ") || cmd.startsWith("TIME ")) {
+    if (state == State::Running) { Serial.println("ERROR: Test is running"); return; }
+    if (cmd == "SYNC") syncMeasurements();
+    else if (cmd.startsWith("KEY ")) { deviceKey = original.substring(4); deviceKey.trim(); Serial.println("Key configured"); }
+    else if (cmd == "CA RESET") { caBody = ""; caPem = ""; }
+    else if (cmd == "CA DONE") {
+      caPem = "-----BEGIN CERTIFICATE-----\n";
+      for (unsigned i = 0; i < caBody.length(); i += 64) caPem += caBody.substring(i, i + 64) + "\n";
+      caPem += "-----END CERTIFICATE-----\n";
+      Serial.println("CA configured");
+    } else if (cmd.startsWith("CA ")) { if (caBody.length() < 8192) caBody += original.substring(3); }
+    else if (cmd.startsWith("TIME ")) {
+      timeval tv = { (time_t)strtoll(original.c_str() + 5, nullptr, 10), 0 };
+      settimeofday(&tv, nullptr);
+      Serial.println("Clock configured");
+    }
+    return;
+  }
+
+  if (cmd == "WIFI" ||
+      cmd == "PING" ||
+      cmd.startsWith("SERVER ")) {
+
+    if (state == State::Running) {
+      Serial.println("ERROR: Test is running");
+      return;
+    }
+
+    if (cmd == "WIFI") {
+      connectWiFi();
+    } else if (cmd == "PING") {
+      checkServer();
+    } else {
+      apiBase = original.substring(7);
+      apiBase.trim();
+      Serial.println("Server URL updated");
+    }
+
+    return;
+  }
 
   if (cmd == "START") {
     startTest();
@@ -361,7 +523,7 @@ void setup() {
   delay(2000);
 
   Serial.println("\n==========================");
-  Serial.println(" LEAKGUARD IoT CLIENT v1");
+  Serial.println(" LEAKGUARD IoT CLIENT v1.2.1");
   Serial.println(" ESP32 - Simulation Mode");
   Serial.println("==========================");
 
@@ -391,7 +553,7 @@ void loop() {
       handleCommand(command);
       command = "";
     } else if (c != '\r') {
-      if (command.length() < 128) {
+      if (command.length() < 512) {
         command += c;
       }
     }
@@ -401,17 +563,18 @@ void loop() {
     uint32_t now = millis();
 
     if (digitalRead(WATER_PIN) == LOW) {
+      waterSinceSample = true;
       leakDetected = true;
       digitalWrite(LEAK_LED, HIGH);
     }
 
     if (now - lastMeasurementAt >= intervalMs) {
-      lastMeasurementAt = now;
       captureMeasurement();
+      lastMeasurementAt = millis();
+      if (millis() - startedAt >= durationMs) finishTest();
     }
-
-    if (now - startedAt >= durationMs ||
-        measurementCount >= MAX_MEASUREMENTS) {
+    if (state == State::Running && measurementCount >= MAX_MEASUREMENTS) {
+      sensorError = true;
       finishTest();
     }
   }
