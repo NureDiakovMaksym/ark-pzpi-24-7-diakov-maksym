@@ -1,0 +1,43 @@
+﻿name: leakguard-lab5
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: leakguard-lab5-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: leakguard_lab5
+      POSTGRES_USER: leakguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leakguard -d leakguard_lab5"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  api:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    container_name: leakguard-lab5-api
+    restart: unless-stopped
+    working_dir: /app
+    command: ["dotnet", "LeakGuard.Api.dll"]
+    volumes:
+      - ./deployment/publish/api:/app:ro
+    ports:
+      - "127.0.0.1:5090:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=leakguard_lab5;Username=leakguard;Password=${POSTGRES_PASSWORD}"
+      Jwt__Key: ${JWT_KEY}
+      Database__ApplyMigrations: "true"
+      Llm__ApiKey: ${GEMINI_API_KEY:-}
+      Llm__Model: gemini-3.1-flash-lite
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
