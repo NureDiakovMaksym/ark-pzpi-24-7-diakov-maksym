@@ -1,4 +1,5 @@
-﻿using LeakGuard.Api.Contracts;
+﻿using System.Security.Claims;
+using LeakGuard.Api.Contracts;
 using LeakGuard.Api.Data;
 using LeakGuard.Api.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -42,6 +43,10 @@ public class ImmersionTestsController(
         ImmersionTestRequest request,
         CancellationToken ct)
     {
+        if (!User.IsInRole("Admin") &&
+            User.FindFirstValue(ClaimTypes.NameIdentifier)
+                != request.OperatorId.ToString())
+            return Forbid();
         var error = await ValidateReferences(
             request, null, ct);
 
@@ -88,6 +93,10 @@ public class ImmersionTestsController(
         if (test is null)
             return NotFound();
 
+        if (!User.IsInRole("Admin") &&
+            User.FindFirstValue(ClaimTypes.NameIdentifier)
+                != test.OperatorId.ToString())
+            return Forbid();
         if (test.Status != TestStatus.Planned ||
             await db.Measurements.AnyAsync(
                 x => x.ImmersionTestId == id, ct))
@@ -96,6 +105,10 @@ public class ImmersionTestsController(
                 message = "Only planned tests without measurements can be edited."
             });
 
+        if (!User.IsInRole("Admin") &&
+            User.FindFirstValue(ClaimTypes.NameIdentifier)
+                != request.OperatorId.ToString())
+            return Forbid();
         var error = await ValidateReferences(
             request, id, ct);
 
@@ -133,6 +146,10 @@ public class ImmersionTestsController(
         if (test is null)
             return NotFound();
 
+        if (!User.IsInRole("Admin") &&
+            User.FindFirstValue(ClaimTypes.NameIdentifier)
+                != test.OperatorId.ToString())
+            return Forbid();
         if (test.Status != TestStatus.Planned)
             return Conflict(new
             {
@@ -251,3 +268,4 @@ public class ImmersionTestsController(
             test.FinishedAt,
             test.Notes);
 }
+

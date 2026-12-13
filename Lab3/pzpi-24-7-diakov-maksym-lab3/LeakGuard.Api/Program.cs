@@ -32,6 +32,7 @@ builder.Services.AddScoped<
     IPasswordHasher<User>, PasswordHasher<User>>();
 
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<TestAnalysisService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT key is missing.");
@@ -99,6 +100,28 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (Exception ex) when (
+        (ex as Npgsql.PostgresException ??
+         ex.InnerException as Npgsql.PostgresException)
+            ?.SqlState == Npgsql.PostgresErrorCodes.SerializationFailure)
+    {
+        if (context.Response.HasStarted)
+            throw;
+
+        context.Response.StatusCode = 409;
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "Concurrent operation. Retry the request."
+        });
+    }
+});
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -122,3 +145,5 @@ app.MapGet("/api/health/db", async (
 }).AllowAnonymous();
 
 app.Run();
+
+

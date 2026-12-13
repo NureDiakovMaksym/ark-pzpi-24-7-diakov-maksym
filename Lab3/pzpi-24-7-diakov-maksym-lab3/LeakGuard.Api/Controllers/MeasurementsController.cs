@@ -76,6 +76,10 @@ public class MeasurementsController(
                 message = "Invalid measurement timestamp."
             });
 
+        await using var tx =
+            await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable, ct);
+
         var test = await db.ImmersionTests
             .Include(x => x.Device)
             .FirstOrDefaultAsync(
@@ -93,8 +97,7 @@ public class MeasurementsController(
                 message = "Device is inactive."
             });
 
-        if (test.Status != TestStatus.Planned &&
-            test.Status != TestStatus.Running)
+        if (test.Status != TestStatus.Running)
             return Conflict(new
             {
                 message = "Test no longer accepts measurements."
@@ -128,6 +131,7 @@ public class MeasurementsController(
         try
         {
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
         catch (DbUpdateException ex) when (
             ex.InnerException is PostgresException
@@ -135,6 +139,7 @@ public class MeasurementsController(
                 SqlState: PostgresErrorCodes.UniqueViolation
             })
         {
+            await tx.RollbackAsync(ct);
             db.ChangeTracker.Clear();
 
             existing = await db.Measurements
@@ -200,3 +205,5 @@ public class MeasurementsController(
             measurement.RecordedAt,
             measurement.ReceivedAt);
 }
+
+
