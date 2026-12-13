@@ -21,9 +21,58 @@ public class LeakGuardDbContext(
     public DbSet<Measurement> Measurements
         => Set<Measurement>();
 
+    public DbSet<SystemSettings> SystemSettings
+        => Set<SystemSettings>();
+
+    public DbSet<AuditLog> AuditLogs
+        => Set<AuditLog>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<SystemSettings>(entity =>
+        {
+            entity.Property(x => x.Id).ValueGeneratedNever();
+
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint(
+                    "CK_Settings_Singleton", "\"Id\" = 1");
+
+                t.HasCheckConstraint(
+                    "CK_Settings_Humidity",
+                    "\"DefaultHumidityThreshold\" BETWEEN 0 AND 100");
+
+                t.HasCheckConstraint(
+                    "CK_Settings_Duration",
+                    "\"DefaultTestDurationSeconds\" BETWEEN 1 AND 86400");
+            });
+
+            entity.HasData(new SystemSettings
+            {
+                Id = 1,
+                DefaultHumidityThreshold = 80,
+                DefaultTestDurationSeconds = 120,
+                UpdatedAt = new DateTime(
+                    2026, 12, 13, 0, 0, 0, DateTimeKind.Utc)
+            });
+        });
+
+        builder.Entity<AuditLog>(entity =>
+        {
+            entity.HasIndex(x => x.CreatedAt);
+            entity.HasIndex(x => x.UserId);
+
+            entity.Property(x => x.Action)
+                .HasMaxLength(200).IsRequired();
+
+            entity.Property(x => x.EntityType)
+                .HasMaxLength(100).IsRequired();
+
+            entity.Property(x => x.EntityId)
+                .HasMaxLength(100);
+        });
 
         builder.Entity<User>(entity =>
         {

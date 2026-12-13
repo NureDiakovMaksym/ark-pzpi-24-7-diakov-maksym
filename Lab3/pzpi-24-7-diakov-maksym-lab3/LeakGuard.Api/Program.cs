@@ -33,6 +33,7 @@ builder.Services.AddScoped<
 
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<TestAnalysisService>();
+builder.Services.AddScoped<ReportService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT key is missing.");
@@ -124,6 +125,7 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AuditMiddleware>();
 
 app.MapControllers().RequireAuthorization();
 
@@ -145,5 +147,7 @@ app.MapGet("/api/health/db", async (
 }).AllowAnonymous();
 
 app.Run();
+
+
 
 

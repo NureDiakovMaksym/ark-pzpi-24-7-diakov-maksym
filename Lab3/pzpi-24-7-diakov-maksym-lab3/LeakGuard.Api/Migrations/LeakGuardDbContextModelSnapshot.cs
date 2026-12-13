@@ -22,6 +22,44 @@ namespace LeakGuard.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("LeakGuard.Api.Models.AuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AuditLogs");
+                });
+
             modelBuilder.Entity("LeakGuard.Api.Models.Container", b =>
                 {
                     b.Property<Guid>("Id")
@@ -224,6 +262,41 @@ namespace LeakGuard.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("SealTypes");
+                });
+
+            modelBuilder.Entity("LeakGuard.Api.Models.SystemSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("DefaultHumidityThreshold")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("DefaultTestDurationSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SystemSettings", t =>
+                        {
+                            t.HasCheckConstraint("CK_Settings_Duration", "\"DefaultTestDurationSeconds\" BETWEEN 1 AND 86400");
+
+                            t.HasCheckConstraint("CK_Settings_Humidity", "\"DefaultHumidityThreshold\" BETWEEN 0 AND 100");
+
+                            t.HasCheckConstraint("CK_Settings_Singleton", "\"Id\" = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DefaultHumidityThreshold = 80.0,
+                            DefaultTestDurationSeconds = 120,
+                            UpdatedAt = new DateTime(2026, 12, 13, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
                 });
 
             modelBuilder.Entity("LeakGuard.Api.Models.User", b =>
