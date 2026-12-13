@@ -1,0 +1,484 @@
+Міністерство освіти і науки України
+
+Харківський національний університет радіоелектроніки
+
+Кафедра програмної інженерії
+
+
+
+
+
+
+
+
+
+ЗВІТ
+
+з лабораторної роботи № 4
+
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+
+Створення IoT клієнта
+
+LeakGuard
+
+
+
+
+
+
+
+
+
+Виконав: ст. гр. ПЗПІ-24-7 Д’яков М. С.
+
+Перевірив: Дмитро Лапшин
+
+
+
+
+
+
+
+Харків – 2026
+
+1 МЕТА ТА ЗАВДАННЯ РОБОТИ
+
+Мета роботи – розробити архітектуру, бізнес-логіку та функції налаштування IoT-клієнта програмної системи виявлення протікання та обліку занурень герметичних контейнерів LeakGuard, побудувати UML-діаграми прецедентів і діяльності та перевірити обмін даними із серверною частиною.
+
+Завдання: реалізувати автономне опитування датчиків, індикацію протікання, накопичення вимірювань, конфігурування пристрою та захищену синхронізацію із сервером. Перевірити локальні сценарії й наскрізне збереження телеметрії у базі даних.
+
+2 АРХІТЕКТУРА ТА АПАРАТНА МОДЕЛЬ
+
+Клієнт реалізовано мовою C++ для ESP32 в середовищі Wokwi (прошивка v1.2.2). Фізичне обладнання не використовувалося. DHT22 імітує температуру та відносну вологість; перемикач імітує контакт з водою. Кнопки запускають і зупиняють випробування, світлодіоди відображають виконання та протікання. Схему наведено на рисунку Б.1.
+
+DHT22 підключено до GPIO15, перемикач – до GPIO27, кнопки START і STOP – до GPIO18 і GPIO19, червоний та зелений світлодіоди – до GPIO25 і GPIO26 через резистори 220 Ом. Для перемикача та кнопок використано INPUT_PULLUP; активний рівень – LOW.
+
+Програмні компоненти: модуль датчиків, автомат станів, буфер вимірювань, налаштування Preferences, послідовний інтерфейс команд та мережевий модуль WiFi/HTTPClient/WiFiClientSecure. Архітектуру взаємодії наведено на рисунку А.1. Код і налаштування наведено у додатку В.
+
+3 БІЗНЕС-ЛОГІКА ТА НАЛАШТУВАННЯ
+
+Автомат станів має стани Idle, Running і Finished. START дозволено лише зі стану Idle; STOP завершує поточне випробування. RESET очищає буфер і ознаки помилок та повертає пристрій до Idle, але не скидає збережені параметри до заводських значень. UML-діаграми прецедентів і діяльності наведено на рисунках А.2 та А.3.
+
+Під час випробування вимірювання нумеруються від одиниці; час записується як кількість мілісекунд від локального початку. Буфер у оперативній пам’яті містить до 500 записів. Контакт з водою або вологість, що дорівнює чи перевищує поріг, фіксує ознаку протікання до скидання. Короткий контакт між вимірюваннями зберігається ознакою waterSinceSample. За помилки датчика або недостатньої тривалості без протікання результат є INCOMPLETE. Завершення за часом відбувається після чергового вимірювання, що покриває задану тривалість.
+
+Команди THRESHOLD, INTERVAL і DURATION змінюють поріг (понад 0 до 100 %), інтервал (2000–60000 мс) та тривалість (5000–600000 мс). Значення записуються через Preferences. STATUS і SETTINGS відображають стан та параметри; EXPORT виводить JSON. SERVER задає адресу, TIME – час для перевірки сертифікатів, KEY – тимчасовий ключ. Мережеві параметри та ключ не записуються у постійну пам’ять. Зміни параметрів і мережеві операції заборонено під час Running.
+
+Фрагменти збереження параметрів, опитування датчиків та скидання стану наведено у лістингах В.1–В.3. Перевірку збереження параметрів після повного перезапуску, заводське скидання, керування енергоспоживанням і оновлення прошивки не підтверджено.
+
+4 МЕРЕЖЕВА ВЗАЄМОДІЯ ТА ЗАХИСТ
+
+ESP32 підключається до Wokwi-GUEST через безплатний Public Gateway. Для доступу до локального сервісу використано тимчасовий Cloudflare Quick Tunnel. Публічний трафік спрямовано лише на IoT Gateway (127.0.0.1:5087), а основний API (127.0.0.1:5086) та PostgreSQL залишаються локальними. HTTP обрано через сумісність із REST API та можливість передавати пакет JSON.
+
+Команда SYNC формує JSON із буфера та виконує POST /sync через HTTPS. Для TLS застосовано вбудований набір кореневих сертифікатів, а для авторизації – заголовок X-Device-Key із випадковим 256-бітним ключем. Ключ діє 30 хвилин і прив’язаний до одного випробування. JWT серверного API зберігається у середовищі шлюзу. PING є окремою діагностичною операцією без перевірки сертифіката й без передавання секретів; TLS і SYNC використовують перевірку сертифіката.
+
+Шлюз перевіряє ключ, термін дії, обсяг запиту, кількість записів, послідовність, часові зміщення та допустимі значення. Кожне вимірювання передається до POST /api/measurements із JWT; RecordedAt формується як серверний StartedAt плюс elapsedMs, а IsSimulated встановлюється у true. Це відносна модель часу, а не незалежно зафіксований абсолютний час датчика. За помилки буфер залишається доступним для повторної передачі; пакет не є єдиною транзакцією БД. Лістинги В.4–В.7 містять реалізацію мережевих операцій.
+
+Під час налагодження зафіксовано TLS-помилку −80 та HTTP 401. Після встановлення cpuFrequency = max у diagram.json підтверджено TLS VERIFIED, а після оновлення сесії – HTTP 200. Причинність першої зміни остаточно не ізольовано; результат підтверджено практично.
+
+5 ПЕРЕВІРКА ФУНКЦІОНАЛЬНОСТІ
+
+Проведено локальні випробування з нормальними показаннями, підвищеною вологістю та контактом з водою, а також наскрізний сценарій із серверною обробкою. Результати наведено у таблиці 5.1 та на рисунках Б.1–Б.9.
+
+Таблиця 5.1 – Результати перевірки
+
+Сценарій | Фактичний результат
+
+Вологість 89 %, вода відсутня | FAILED; поріг 80 % перевищено
+
+Вологість 50,5 %, контакт з водою | FAILED; індикація збережена
+
+Нормальний тест, 10 с | PASSED; 6 записів; останній 10086 мс
+
+Налаштування та JSON | Зміна параметрів; експорт 6 записів
+
+Wi-Fi та TLS | Підключення; TLS VERIFIED
+
+POST /sync | HTTP 200; accepted = 6
+
+Перевірка БД | 6 записів; IsSimulated = true
+
+Завершення на сервері | Passed; Available; порушень 0
+
+Ідентифікатор інтеграційного випробування: 7f13a6a8-8561-40cd-943e-df91cf3cead2. Середні температура та вологість становили 24,5 °C і 50,5 %. Кількість сигналів протікання та порушень порога – 0. Серверне завершення виконано 13.12.2026 о 23:19:49 UTC; локальна тривалість вимірювань відрізняється від часу між серверним запуском і завершенням.
+
+6 ВИСНОВКИ
+
+Розроблено та перевірено IoT-клієнт LeakGuard у симуляторі Wokwi. Реалізовано зчитування температури, вологості та контакту з водою, автономне випробування, накопичення телеметрії, індикацію протікання, налаштування та автоматичне передавання даних через захищене HTTPS-з’єднання.
+
+Наскрізне випробування підтвердило приймання шести вимірювань, їх збереження в PostgreSQL, обчислення підсумкової статистики, статус Passed та повернення контейнера до Available. Відсутність фізичного ESP32, невиконана BLE-синхронізація, неперевірений наскрізний карантинний сценарій і відсутність тривалих випробувань стабільності залишаються обмеженнями роботи.
+
+Код збережено у Git за повідомленням виконавця. Репозиторій: https://github.com/NureDiakovMaksym/ark-pzpi-24-7-diakov-maksym. Наявність останнього коміту у віддаленій гілці не перевірено. Відеозапис демонстрації ще не опубліковано.
+
+7 ПЛАН ВІДЕОДЕМОНСТРАЦІЇ
+
+Запланована тривалість – 8 хвилин. Орієнтовні часові позначки: 00:00 – призначення системи; 00:45 – схема ESP32; 01:30 – налаштування; 02:30 – локальні випробування; 04:00 – Wi-Fi, TLS та шлюз; 05:00 – SYNC; 06:15 – PostgreSQL і завершення випробування; 07:30 – висновки. Фактичні позначки та посилання на YouTube потрібно додати після запису.
+
+ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+
+1. Методичні вказівки до лабораторних робіт з дисципліни «Аналіз та рефакторинг коду програмного забезпечення», розділ 3.4.
+
+2. Wokwi Documentation. https://docs.wokwi.com/
+
+3. Arduino ESP32 Documentation. https://docs.espressif.com/projects/arduino-esp32/
+
+4. Cloudflare Quick Tunnels. https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/
+
+ДОДАТОК А
+
+На рисунку А.1 наведено архітектура взаємодії компонентів.
+
+Рисунок А.1 – Архітектура взаємодії компонентів
+
+Діаграма відображає реалізовані компоненти та сценарії роботи клієнта.
+
+ДОДАТОК А (продовження)
+
+На рисунку А.2 наведено uml-діаграма прецедентів iot-клієнта.
+
+Рисунок А.2 – UML-діаграма прецедентів IoT-клієнта
+
+Діаграма відображає реалізовані компоненти та сценарії роботи клієнта.
+
+ДОДАТОК А (продовження)
+
+На рисунку А.3 наведено uml-діаграма діяльності iot-клієнта.
+
+Рисунок А.3 – UML-діаграма діяльності IoT-клієнта
+
+Діаграма відображає реалізовані компоненти та сценарії роботи клієнта.
+
+ДОДАТОК Б
+
+На рисунку Б.1 наведено електрична схема та індикація протікання.
+
+Рисунок Б.1 – Електрична схема та індикація протікання
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+На рисунку Б.2 наведено виявлення підвищеної вологості.
+
+Рисунок Б.2 – Виявлення підвищеної вологості
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+ДОДАТОК Б (продовження)
+
+На рисунку Б.3 наведено виявлення контакту з водою.
+
+Рисунок Б.3 – Виявлення контакту з водою
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+На рисунку Б.4 наведено підключення wi-fi та перевірка tls.
+
+Рисунок Б.4 – Підключення Wi-Fi та перевірка TLS
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+ДОДАТОК Б (продовження)
+
+На рисунку Б.5 наведено налаштування, успішне випробування та sync.
+
+Рисунок Б.5 – Налаштування, успішне випробування та SYNC
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+ДОДАТОК Б (продовження)
+
+На рисунку Б.6 наведено експорт json і підтвердження синхронізації.
+
+Рисунок Б.6 – Експорт JSON і підтвердження синхронізації
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+На рисунку Б.7 наведено шість записів телеметрії у postgresql.
+
+Рисунок Б.7 – Шість записів телеметрії у PostgreSQL
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+ДОДАТОК Б (продовження)
+
+На рисунку Б.8 наведено серверний результат passed і available.
+
+Рисунок Б.8 – Серверний результат Passed і Available
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+На рисунку Б.9 наведено підтвердження завершення випробування у бд.
+
+Рисунок Б.9 – Підтвердження завершення випробування у БД
+
+Отриманий результат відповідає зафіксованому сценарію перевірки.
+
+ДОДАТОК В
+
+Лістинг В.1 – Збереження та завантаження налаштувань (sketch.ino)
+
+ 67 void saveSettings() {
+ 68   preferences.putFloat("threshold", humidityThreshold);
+ 69   preferences.putUInt("interval", intervalMs);
+ 70   preferences.putUInt("duration", durationMs);
+ 71 }
+ 72 
+ 73 void loadSettings() {
+ 74   humidityThreshold =
+ 75       preferences.getFloat("threshold", 80.0);
+ 76 
+ 77   intervalMs =
+ 78       preferences.getUInt("interval", 2000);
+ 79 
+ 80   durationMs =
+ 81       preferences.getUInt("duration", 30000);
+ 82 }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.2 – Зчитування та збереження вимірювань (sketch.ino)
+
+111 void captureMeasurement() {
+112   if (measurementCount >= MAX_MEASUREMENTS) {
+113     sensorError = true;
+114     return;
+115   }
+116 
+117   float temperature = dht.readTemperature();
+118   float humidity = dht.readHumidity();
+119 
+120   bool water = digitalRead(WATER_PIN) == LOW || waterSinceSample;
+121   if (water) waterSinceSample = true;
+122 
+123   if (water) {
+124     leakDetected = true;
+125     digitalWrite(LEAK_LED, HIGH);
+126   }
+127 
+128   if (isnan(temperature) || isnan(humidity)) {
+129     sensorError = true;
+130     Serial.println("ERROR: DHT22 reading failed");
+131     return;
+132   }
+133 
+134   Measurement m;
+135 
+136   m.sequence = measurementCount + 1;
+137   m.elapsedMs = millis() - startedAt;
+138   m.temperature = temperature;
+139   m.humidity = humidity;
+140   m.waterDetected = water;
+141 
+142   measurements[measurementCount++] = m;
+143   waterSinceSample = false;
+144 
+145   printMeasurement(m);
+146 
+147   if (water || humidity >= humidityThreshold) {
+148     leakDetected = true;
+149 
+150     digitalWrite(LEAK_LED, HIGH);
+151 
+152     Serial.println("WARNING: LEAK DETECTED");
+153   }
+154 }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.3 – Скидання стану випробування (sketch.ino)
+
+249 void resetTest() {
+250   if (state == State::Running) {
+251     Serial.println("ERROR: Stop test first");
+252     return;
+253   }
+254 
+255   state = State::Idle;
+256   measurementCount = 0;
+257   leakDetected = false;
+258   waterSinceSample = false;
+259   sensorError = false;
+260 
+261   digitalWrite(LEAK_LED, LOW);
+262   digitalWrite(RUN_LED, LOW);
+263 
+264   Serial.println("Device ready");
+265 }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.4 – Підключення Wi-Fi та перевірка TLS (sketch.ino)
+
+769 
+770 void probeTls() {
+771   String host;
+772   if (!gatewayHost(host)) { Serial.println("ERROR: Configure HTTPS tunnel /health URL"); return; }
+773   if (time(nullptr) < 1700000000) { Serial.println("ERROR: Configure TIME"); return; }
+774   if (!connectWiFi()) return;
+775   WiFiClientSecure client;
+776   client.setCACert(CLOUD_CA_ROOTS);
+777   client.setHandshakeTimeout(30);
+778   if (!client.connect(host.c_str(), 443, 20000)) {
+779     printTlsError(client);
+780     Serial.println("TLS FAILED");
+781   } else {
+782     Serial.println("TLS VERIFIED");
+783   }
+784   client.stop();
+785 }
+786 
+787 
+788 bool connectWiFi() {
+789   if (WiFi.status() == WL_CONNECTED) {
+790     return true;
+791   }
+792 
+793   WiFi.mode(WIFI_STA);
+794   WiFi.begin("Wokwi-GUEST", "", 6);
+795 
+796   Serial.print("Connecting to WiFi");
+797 
+798   uint32_t started = millis();
+799 
+800   while (WiFi.status() != WL_CONNECTED) {
+801     if (millis() - started >= 15000) {
+802       Serial.println("\nERROR: WiFi timeout");
+803       return false;
+804     }
+805 
+806     delay(250);
+807     Serial.print(".");
+808   }
+809 
+810   Serial.println("\nWiFi connected");
+811   Serial.println(WiFi.localIP());
+812 
+813   return true;
+814 }
+815 
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.5 – Формування пакета та передавання HTTPS (sketch.ino)
+
+832 void syncMeasurements() {
+833   if (state != State::Finished || measurementCount == 0 || sensorError) {
+834     Serial.println("ERROR: Valid finished test required"); return;
+835   }
+836   if (deviceKey.length() != 64 || time(nullptr) < 1700000000) {
+837     Serial.println("ERROR: Configure KEY and TIME first"); return;
+838   }
+839   String host;
+840   if (!gatewayHost(host)) {
+841     Serial.println("ERROR: HTTPS tunnel /health URL required"); return;
+842   }
+843   if (!connectWiFi()) return;
+844   String payload;
+845   if (!payload.reserve(measurementCount * 145 + 2)) {
+846     Serial.println("ERROR: Insufficient memory"); return;
+847   }
+848   payload = "[";
+849   for (int i = 0; i < measurementCount; i++) {
+850     const Measurement& m = measurements[i];
+851     if (i) payload += ',';
+852     char entry[192];
+853     int n = snprintf(entry, sizeof(entry),
+854         "{\"sequenceNumber\":%lu,\"elapsedMs\":%lu,"
+855         "\"temperature\":%.2f,\"humidity\":%.2f,"
+856         "\"waterDetected\":%s}",
+857         (unsigned long)m.sequence, (unsigned long)m.elapsedMs,
+858         m.temperature, m.humidity, m.waterDetected ? "true" : "false");
+859     if (n < 0 || n >= (int)sizeof(entry) || !payload.concat(entry)) {
+860       Serial.println("ERROR: JSON serialization failed"); return;
+861     }
+862   }
+863   payload += ']';
+864   WiFiClientSecure client;
+865   client.setCACert(CLOUD_CA_ROOTS);
+866   client.setHandshakeTimeout(30);
+867   HTTPClient http;
+868   http.setConnectTimeout(20000);
+869   http.setTimeout(60000);
+870   String url = apiBase.substring(0, apiBase.length() - 7) + "/sync";
+871   if (!http.begin(client, url)) { Serial.println("ERROR: HTTP begin"); return; }
+872   http.addHeader("Content-Type", "application/json");
+873   http.addHeader("X-Device-Key", deviceKey);
+874   int code = http.POST(payload);
+875   Serial.printf("SYNC HTTP status: %d\n", code);
+876   if (code > 0) Serial.println(http.getString());
+877   else {
+878     Serial.println(HTTPClient::errorToString(code));
+879     printTlsError(client);
+880   }
+881   if (code == 200) Serial.println("SYNC SUCCESS");
+882   else Serial.println("SYNC FAILED; buffer retained");
+883   http.end();
+884 }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.6 – Авторизація та перевірка телеметрії (Program.cs)
+
+ 20 var expiresAt = DateTimeOffset.UtcNow.AddMinutes(30);
+ 21 var gate = new SemaphoreSlim(1, 1);
+ 22 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+ 23 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "LeakGuard IoT Gateway" }));
+ 24 app.MapPost("/sync", async (HttpContext ctx, IHttpClientFactory factory) => {
+ 25     if (DateTimeOffset.UtcNow >= expiresAt || !CryptographicOperations.FixedTimeEquals(
+ 26         Encoding.UTF8.GetBytes(ctx.Request.Headers["X-Device-Key"].ToString()), Encoding.UTF8.GetBytes(key)))
+ 27         return Results.Unauthorized();
+ 28     if (!await gate.WaitAsync(0, ctx.RequestAborted)) return Results.StatusCode(429);
+ 29     try {
+ 30         List<Sample>? samples;
+ 31         try { samples = await JsonSerializer.DeserializeAsync<List<Sample>>(ctx.Request.Body, json, ctx.RequestAborted); }
+ 32         catch (JsonException) { return Results.BadRequest(new { error = "Invalid JSON" }); }
+ 33         if (samples is null || samples.Count is < 1 or > 500) return Results.BadRequest(new { error = "Invalid sample count" });
+ 34         long previous = -1;
+ 35         for (int i = 0; i < samples.Count; i++) {
+ 36             var s = samples[i];
+ 37             if (s is null || s.SequenceNumber != i + 1 || s.ElapsedMs <= previous || s.ElapsedMs > 660000 ||
+ 38                 !double.IsFinite(s.Temperature) || s.Temperature is < -40 or > 125 ||
+ 39                 !double.IsFinite(s.Humidity) || s.Humidity is < 0 or > 100 ||
+ 40                 startedAt.AddMilliseconds(s.ElapsedMs) > DateTimeOffset.UtcNow)
+ 41                 return Results.BadRequest(new { error = "Invalid sample", index = i });
+ 42             previous = s.ElapsedMs;
+ 43         }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
+
+ДОДАТОК В (продовження)
+
+Лістинг В.7 – Передавання вимірювань до API (Program.cs)
+
+ 44         var client = factory.CreateClient("backend");
+ 45         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+ 46         int accepted = 0;
+ 47         foreach (var s in samples) {
+ 48             using var response = await client.PostAsJsonAsync("measurements", new {
+ 49                 immersionTestId = testId, sequenceNumber = s.SequenceNumber,
+ 50                 temperature = s.Temperature, humidity = s.Humidity,
+ 51                 waterDetected = s.WaterDetected, isSimulated = true,
+ 52                 recordedAt = startedAt.AddMilliseconds(s.ElapsedMs)
+ 53             }, ctx.RequestAborted);
+ 54             if (!response.IsSuccessStatusCode) {
+ 55                 app.Logger.LogWarning("Backend rejected sample {Sequence}: {Status}", s.SequenceNumber, (int)response.StatusCode);
+ 56                 return Results.Json(new { error = "Backend rejected measurement", accepted, sequence = s.SequenceNumber, backendStatus = (int)response.StatusCode }, statusCode: 502);
+ 57             }
+ 58             accepted++;
+ 59         }
+ 60         app.Logger.LogInformation("Synced {Count} samples for {TestId}", accepted, testId);
+ 61         return Results.Ok(new { accepted, testId });
+ 62     } catch (HttpRequestException) { return Results.StatusCode(502); }
+ 63     catch (OperationCanceledException) { return Results.StatusCode(504); }
+ 64     finally { gate.Release(); }
+
+Нумерація відповідає рядкам вихідного файла. Наведено фрагмент реалізації.
