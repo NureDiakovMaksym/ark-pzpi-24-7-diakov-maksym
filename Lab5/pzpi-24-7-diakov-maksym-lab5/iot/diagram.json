@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "author": "Maksym Diakov",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": -105.3,
+      "left": 215.4,
+      "attrs": { "temperature": "24.5", "humidity": "50.5" }
+    },
+    { "type": "wokwi-slide-switch", "id": "water", "top": -110.8, "left": -169.7, "attrs": {} },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "start",
+      "top": 90,
+      "left": 220,
+      "attrs": { "color": "green", "label": "START" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "stop",
+      "top": 180,
+      "left": 220,
+      "attrs": { "color": "red", "label": "STOP" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "red",
+      "top": 20,
+      "left": -170,
+      "attrs": { "color": "red", "label": "LEAK" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "green",
+      "top": 130,
+      "left": -170,
+      "attrs": { "color": "green", "label": "RUNNING" }
+    },
+    { "type": "wokwi-resistor", "id": "r1", "top": 65, "left": -110, "attrs": { "value": "220" } },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 175,
+      "left": -110,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+    [ "esp:3V3", "dht:VCC", "red", [] ],
+    [ "esp:GND.1", "dht:GND", "black", [] ],
+    [ "esp:D15", "dht:SDA", "green", [] ],
+    [ "esp:D27", "water:2", "blue", [] ],
+    [ "esp:GND.2", "water:3", "black", [] ],
+    [ "esp:D18", "start:1.l", "green", [] ],
+    [ "esp:GND.1", "start:2.l", "black", [] ],
+    [ "esp:D19", "stop:1.l", "orange", [] ],
+    [ "esp:GND.1", "stop:2.l", "black", [] ],
+    [ "esp:D25", "r1:1", "red", [] ],
+    [ "r1:2", "red:A", "red", [] ],
+    [ "red:C", "esp:GND.2", "black", [] ],
+    [ "esp:D26", "r2:1", "green", [] ],
+    [ "r2:2", "green:A", "green", [] ],
+    [ "green:C", "esp:GND.2", "black", [] ]
+  ],
+  "dependencies": {}
+}

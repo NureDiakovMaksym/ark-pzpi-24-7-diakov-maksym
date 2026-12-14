@@ -1,0 +1,26 @@
+﻿{
+    "testId":  "b112c8e4-4ff9-4c2c-a4f0-6a777470956a",
+    "generatedAt":  "2026-12-14T01:01:18.7353789Z",
+    "generationMode":  "gemini",
+    "llmRequested":  true,
+    "report":  "LEAKGUARD TEST REPORT\nTest ID: b112c8e4-4ff9-4c2c-a4f0-6a777470956a\nContainer: 30d849dc-f247-4dc4-a02b-f87a26598bf6\nStatus: Passed\nHumidity threshold: 80.0%\nMeasurements: 6\nLeak signals: 0\nHumidity violations: 0\nAverage temperature: 24.50 C\nAverage humidity: 50.50%\nMaximum humidity: 50.50%\n\nNo threshold violations were found in the recorded measurements.\nFinal decision requires authorized review.\nSimulation results do not certify physical waterproofing.\n",
+    "aiAnalysis":  "Звіт про випробування на занурення (ID: b112c8e4-4ff9-4c2c-a4f0-6a777470956a) для контейнера 30d849dc-f247-4dc4-a02b-f87a26598bf6 завершено зі статусом «Passed» (Пройдено).\n\n**Аналіз даних:**\n*   Кількість вимірювань: 6.\n*   Середня вологість: 50,50% (максимальне значення: 50,50%).\n*   Поріг вологості: 80,0%.\n*   Сигнали про протікання: 0.\n*   Порушення порогу вологості: 0.\n\n**Висновок:**\nПід час тестування порушень не виявлено. Середні показники вологості знаходяться значно нижче встановленого ліміту в 80,0%. Оскільки критичних відхилень не зафіксовано, додаткова інспекція або повторне тестування на даному етапі не є обов\u0027язковими, проте остаточне рішення потребує авторизованого перегляду.\n\n*Примітка: Дані результати базуються на симуляції та не є сертифікацією фізичної водонепроникності виробу.*",
+    "summary":  {
+                    "testId":  "b112c8e4-4ff9-4c2c-a4f0-6a777470956a",
+                    "measurementCount":  6,
+                    "leakSignals":  0,
+                    "humidityViolations":  0,
+                    "averageTemperature":  24.5,
+                    "averageHumidity":  50.5,
+                    "maxHumidity":  50.5,
+                    "hasViolation":  false
+                },
+    "measurementIds":  [
+                           "3073a1ee-9c17-47e9-bb20-6b448bb920dc",
+                           "76028193-4ef8-49f8-b71d-41b789f45fc8",
+                           "613fb754-b52e-41b9-99e3-e98d8cae760e",
+                           "b90c4620-9f38-47d2-8d17-3e8939950358",
+                           "e74b3865-2700-432a-9daa-89b9aff59036",
+                           "5df639db-3dd8-4442-8ffc-d746f2f2941b"
+                       ]
+}
