@@ -276,3 +276,5 @@ csharp_new_line_before_open_brace = all
 dotnet format
 dotnet format --verify-no-changes
 (до навмисно поганих прикладів автоматичне форматування не застосовується).
+
+Відеозапис доповіді: https://www.youtube.com/watch?v=RadI0Xtv0RY
