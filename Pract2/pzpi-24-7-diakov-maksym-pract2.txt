@@ -1,0 +1,277 @@
+Харківський національний університет радіоелектроніки
+Дисципліна: Аналіз та рефакторинг коду
+Практичне завдання № 2
+Методи рефакторингу програмного коду мовою C#
+Д’яков Максим Сергійович, ПЗПІ-24-7
+
+Мета: дослідити Inline Method, Move Method та Extract Class на прикладах
+серверної частини навчального проєкту Stellora без зміни зовнішньої поведінки.
+Початковий код та навчальні варіанти ізольовано від робочої гілки Stellora.
+
+1. Inline Method
+Проблема: BuildStatus() повертає простий об’єкт і створює зайвий рівень
+виклику. Вбудовування зберігає HTTP 200 і значення полів JSON.
+
+2. Move Method
+Проблема: правило перевірки часового поясу знаходиться всередині атрибута.
+Перенесення до TimeZoneRules дозволяє використовувати правило незалежно
+від ValidationAttribute. Порядок перевірок та обробка винятків незмінні.
+
+3. Extract Class
+Проблема: AuthController.Logout відповідає і за HTTP, і за оновлення сесій.
+SessionRevocationService інкапсулює запит, а контролер зберігає claims,
+Cache-Control, статуси 401 та 204. Збережено фільтрацію та CancellationToken.
+
+4. Регресійна перевірка
+Команда dotnet run у папці проєкту запускає порівняння варіантів.
+Для демонстрації додано мінімальний AppDbContext та SQLite у пам’яті.
+Це не зміни в Stellora і не перевірка його розгорнутого API.
+
+5. Висновок
+Вбудовування усуває зайвий виклик, переміщення наближає логіку до її
+призначення, а виділення класу розмежовує відповідальності.
+
+Відеозапис: https://youtu.be/qK1hyMLbVEg
+Джерела:
+https://refactoring.com/catalog/inlineFunction.html
+https://refactoring.com/catalog/moveFunction.html
+https://refactoring.com/catalog/extractClass.html
+https://github.com/stellora-team/stellora/tree/feature/auth-login
+
+Додаток. Код до та після рефакторингу
+
+--- Before/HealthController.cs ---
+using Microsoft.AspNetCore.Mvc;
+
+namespace RefactoringMethods.Before;
+
+// Навчальний приклад GET /api/health на основі Stellora.
+[ApiController]
+[Route("api/health")]
+public sealed class HealthController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Get()
+    {
+        return Ok(BuildStatus());
+    }
+
+    private static object BuildStatus()
+    {
+        return new { status = "ok", service = "stellora-backend" };
+    }
+}
+
+--- After/HealthController.cs ---
+using Microsoft.AspNetCore.Mvc;
+
+namespace RefactoringMethods.After;
+
+// Навчальний приклад GET /api/health на основі Stellora.
+[ApiController]
+[Route("api/health")]
+public sealed class HealthController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Get()
+    {
+        return Ok(new
+        {
+            status = "ok",
+            service = "stellora-backend"
+        });
+    }
+}
+
+--- Before/IanaTimeZoneAttribute.cs ---
+using System.ComponentModel.DataAnnotations;
+
+namespace RefactoringMethods.Before;
+
+public sealed class IanaTimeZoneAttribute : ValidationAttribute
+{
+    public override bool IsValid(object? value)
+    {
+        if (value is null)
+            return true;
+
+        if (value is not string timeZoneId)
+            return false;
+
+        if (timeZoneId == "UTC")
+            return true;
+
+        if (!TimeZoneInfo.TryConvertIanaIdToWindowsId(timeZoneId, out _))
+            return false;
+
+        try
+        {
+            _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            return true;
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return false;
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return false;
+        }
+    }
+}
+
+--- After/IanaTimeZoneAttribute.cs ---
+using System.ComponentModel.DataAnnotations;
+
+namespace RefactoringMethods.After;
+
+public sealed class IanaTimeZoneAttribute : ValidationAttribute
+{
+    public override bool IsValid(object? value)
+    {
+        return TimeZoneRules.IsValid(value);
+    }
+}
+
+--- After/TimeZoneRules.cs ---
+namespace RefactoringMethods.After;
+
+public static class TimeZoneRules
+{
+    public static bool IsValid(object? value)
+    {
+        if (value is null)
+            return true;
+
+        if (value is not string timeZoneId)
+            return false;
+
+        if (timeZoneId == "UTC")
+            return true;
+
+        if (!TimeZoneInfo.TryConvertIanaIdToWindowsId(timeZoneId, out _))
+            return false;
+
+        try
+        {
+            _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            return true;
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return false;
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return false;
+        }
+    }
+}
+
+--- Before/AuthController.cs ---
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using RefactoringMethods.Data;
+
+namespace RefactoringMethods.Before;
+
+[ApiController]
+[Route("api/auth")]
+public sealed class AuthController(AppDbContext dbContext) : ControllerBase
+{
+    private readonly AppDbContext _dbContext = dbContext;
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(
+        CancellationToken cancellationToken)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        var userIdClaim = User.FindFirst("sub")?.Value;
+        var sessionIdClaim = User.FindFirst("sid")?.Value;
+
+        if (!Guid.TryParse(userIdClaim, out var userId) ||
+            !Guid.TryParse(sessionIdClaim, out var sessionId))
+        {
+            return Unauthorized();
+        }
+
+        var now = DateTime.UtcNow;
+        await _dbContext.UserSessions
+            .Where(session =>
+                session.Id == sessionId &&
+                session.UserId == userId &&
+                session.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    session => session.RevokedAtUtc, (DateTime?)now),
+                cancellationToken);
+        return NoContent();
+    }
+}
+
+--- After/AuthController.cs ---
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace RefactoringMethods.After;
+
+[ApiController]
+[Route("api/auth")]
+public sealed class AuthController : ControllerBase
+{
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(
+        [FromServices] SessionRevocationService sessionService,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        var userIdClaim = User.FindFirst("sub")?.Value;
+        var sessionIdClaim = User.FindFirst("sid")?.Value;
+
+        if (!Guid.TryParse(userIdClaim, out var userId) ||
+            !Guid.TryParse(sessionIdClaim, out var sessionId))
+        {
+            return Unauthorized();
+        }
+
+        var now = DateTime.UtcNow;
+        await sessionService.RevokeAsync(userId, sessionId, now, cancellationToken);
+        return NoContent();
+    }
+}
+
+--- After/SessionRevocationService.cs ---
+using Microsoft.EntityFrameworkCore;
+using RefactoringMethods.Data;
+
+namespace RefactoringMethods.After;
+
+public sealed class SessionRevocationService
+{
+    private readonly AppDbContext _dbContext;
+
+    public SessionRevocationService(AppDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public Task<int> RevokeAsync(
+        Guid userId,
+        Guid sessionId,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        return _dbContext.UserSessions
+            .Where(session =>
+                session.Id == sessionId &&
+                session.UserId == userId &&
+                session.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    session => session.RevokedAtUtc, (DateTime?)now),
+                cancellationToken);
+    }
+}
