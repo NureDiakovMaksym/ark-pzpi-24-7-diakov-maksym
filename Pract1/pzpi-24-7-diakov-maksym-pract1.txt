@@ -1,0 +1,278 @@
+Харківський національний університет радіоелектроніки
+Дисципліна: Аналіз та рефакторинґ коду
+Практичне завдання № 1
+Правила оформлення програмного коду (Code Convention) мовою C#
+Д’яков Максим Сергійович, ПЗПІ-24-7
+
+Мета: дослідити рекомендації щодо написання та оформлення коду мовою C#,
+навчитися застосовувати єдиний стиль і використовувати інструменти
+автоматичної перевірки.
+
+Основні рекомендації та приклади зі слайдів:
+1. Іменування: order_service.calc(decimal x) → OrderService.CalculateTotal(decimal subtotal).
+2. Відступи та фігурні дужки: чотири пробіли, стиль Allman.
+3. Типи: decimal для неочевидного результату, var для очевидного типу Customer.
+4. Константи: ServiceFeeRate = 0.05m замість неіменованого значення.
+5. Логічні умови: guard clause для null та неоплачених замовлень.
+6. Структура методів: Handle → SubmitOrder, кроки Validate, Save та NotifyCustomer.
+7. Коментарі: пояснювати бізнес-правило про резервування на 24 години.
+8. Nullable: Customer? та ?. і ?? для запасного значення «Невідомий».
+9. Винятки: FileNotFoundException замість надто широкого catch (Exception).
+10. Автоматичний контроль стилю: .editorconfig та dotnet format.
+
+Приклади до і після показані у файлах PresentationExamples/Before.cs та After.cs.
+Приклад Product збережено як додаткову демонстрацію оформлення та
+розрахунку ціни. Для перевірки результатів використано консольний запуск
+із перевірками початкового та покращеного варіантів. У прикладах nullable
+та обробки винятків покращення навмисно уточнює поведінку для помилкових даних.
+
+Запуск: dotnet run у папці проєкту. Очікується 9 перевірок Product і
+14 перевірок прикладів презентації. Фактичний результат залежить від
+локального запуску.
+
+Висновок: конвенції C# забезпечують зрозуміле іменування, послідовне
+форматування та підтримувану структуру коду. EditorConfig дозволяє
+зафіксувати правила для командної розробки.
+
+Джерела:
+1. https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions
+2. https://learn.microsoft.com/en-gb/dotnet/csharp/fundamentals/coding-style/identifier-names
+3. https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format
+
+Додаток. Програмний код прикладів зі слайдів
+
+--- PresentationExamples/Models.cs ---
+namespace CodeConventions.PresentationExamples;
+
+public sealed class Order
+{
+    public decimal Subtotal { get; init; }
+    public bool IsPaid { get; init; }
+}
+
+public sealed class Customer
+{
+    public string Name { get; init; } = "";
+}
+
+--- PresentationExamples/Before.cs ---
+using CodeConventions.PresentationExamples;
+
+namespace CodeConventions.PresentationExamples.Before;
+
+// 1. Іменування ідентифікаторів: навмисно поганий стиль.
+public class order_service
+{
+    public decimal calc(decimal x)
+        => x * 1.2m;
+}
+
+public sealed class Examples
+{
+    public List<string> Actions { get; } = new();
+
+    // 2. Відступи та фігурні дужки.
+    public void Process(bool isValid, Order order)
+    {
+        if(isValid){
+        ProcessOrder(order);
+        LogOrder(order);}
+    }
+
+    // 3. Явні типи та var.
+    public (decimal Amount, Customer Customer) Describe(Order order)
+    {
+        var amount = CalculateTotal(order);
+        var customer = new Customer();
+        return (amount, customer);
+    }
+
+    // 4. Неіменована константа.
+    public decimal AddServiceFee(decimal subtotal)
+    {
+        decimal fee = subtotal * 0.05m;
+        return subtotal + fee;
+    }
+
+    // 5. Вкладені логічні умови.
+    public void ShipOrder(Order? order)
+    {
+        if (order != null)
+        {
+            if (order.IsPaid)
+            {
+                Ship(order);
+            }
+        }
+    }
+
+    // 6. Неоднозначна назва методу.
+    public void Handle(Order order)
+    {
+        Validate(order);
+        Save(order);
+        NotifyCustomer(order);
+    }
+
+    // 7. Коментар повторює реалізацію.
+    public DateTime ReserveUntil(DateTime createdAt)
+    {
+        // Додаємо один день.
+        var dueDate = createdAt.AddDays(1);
+        return dueDate;
+    }
+
+    // 8. Припущення, що customer не є null.
+    public string FormatName(Customer customer)
+    {
+        return customer.Name.Trim();
+    }
+
+    // 9. Надто широкий catch: приховує інші помилки.
+    public string LoadSettings(string path)
+    {
+        const string defaults = "default";
+        try
+        {
+            return ReadSettings(path);
+        }
+        catch (Exception)
+        {
+            return defaults;
+        }
+    }
+
+    private static decimal CalculateTotal(Order order) => order.Subtotal;
+    private void ProcessOrder(Order order) => Actions.Add("process");
+    private void LogOrder(Order order) => Actions.Add("log");
+    private void Ship(Order order) => Actions.Add("ship");
+    private void Validate(Order order) => Actions.Add("validate");
+    private void Save(Order order) => Actions.Add("save");
+    private void NotifyCustomer(Order order) => Actions.Add("notify");
+
+    private static string ReadSettings(string path)
+    {
+        string settings = File.ReadAllText(path);
+        if (string.IsNullOrWhiteSpace(settings))
+            throw new InvalidDataException("Порожній файл налаштувань.");
+        return settings;
+    }
+}
+
+--- PresentationExamples/After.cs ---
+using CodeConventions.PresentationExamples;
+
+namespace CodeConventions.PresentationExamples.After;
+
+// 1. PascalCase для класів і методів, camelCase для параметрів.
+public class OrderService
+{
+    public decimal CalculateTotal(decimal subtotal) => subtotal * 1.2m;
+}
+
+public sealed class Examples
+{
+    public List<string> Actions { get; } = new();
+
+    // 2. Відступи та фігурні дужки: стиль Allman.
+    public void Process(bool isValid, Order order)
+    {
+        if (isValid)
+        {
+            ProcessOrder(order);
+            LogOrder(order);
+        }
+    }
+
+    // 3. Явний тип для результату, var для очевидного типу.
+    public (decimal Amount, Customer Customer) Describe(Order order)
+    {
+        decimal amount = CalculateTotal(order);
+        var customer = new Customer();
+        return (amount, customer);
+    }
+
+    // 4. Іменована константа пояснює ставку.
+    public decimal AddServiceFee(decimal subtotal)
+    {
+        const decimal ServiceFeeRate = 0.05m;
+        decimal fee = subtotal * ServiceFeeRate;
+        return subtotal + fee;
+    }
+
+    // 5. Ранній вихід зменшує вкладеність.
+    public void ShipOrder(Order? order)
+    {
+        if (order is null || !order.IsPaid)
+        {
+            return;
+        }
+
+        Ship(order);
+    }
+
+    // 6. Назва методу передає призначення.
+    public void SubmitOrder(Order order)
+    {
+        Validate(order);
+        Save(order);
+        NotifyCustomer(order);
+    }
+
+    // 7. Коментар пояснює бізнес-правило.
+    public DateTime ReserveUntil(DateTime createdAt)
+    {
+        // Замовлення резервується на 24 години.
+        var dueDate = createdAt.AddDays(1);
+        return dueDate;
+    }
+
+    // 8. Nullable reference types та запасне значення.
+    public string FormatName(Customer? customer)
+    {
+        return customer?.Name.Trim() ?? "Невідомий";
+    }
+
+    // 9. Обробка лише очікуваного винятку.
+    public string LoadSettings(string path)
+    {
+        const string defaults = "default";
+        try
+        {
+            return ReadSettings(path);
+        }
+        catch (FileNotFoundException)
+        {
+            return defaults;
+        }
+    }
+
+    private static decimal CalculateTotal(Order order) => order.Subtotal;
+    private void ProcessOrder(Order order) => Actions.Add("process");
+    private void LogOrder(Order order) => Actions.Add("log");
+    private void Ship(Order order) => Actions.Add("ship");
+    private void Validate(Order order) => Actions.Add("validate");
+    private void Save(Order order) => Actions.Add("save");
+    private void NotifyCustomer(Order order) => Actions.Add("notify");
+
+    private static string ReadSettings(string path)
+    {
+        string settings = File.ReadAllText(path);
+        if (string.IsNullOrWhiteSpace(settings))
+            throw new InvalidDataException("Порожній файл налаштувань.");
+        return settings;
+    }
+}
+
+--- .editorconfig (основні правила зі слайду) ---
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+csharp_new_line_before_open_brace = all
+
+Команди .NET CLI:
+dotnet format
+dotnet format --verify-no-changes
+(до навмисно поганих прикладів автоматичне форматування не застосовується).

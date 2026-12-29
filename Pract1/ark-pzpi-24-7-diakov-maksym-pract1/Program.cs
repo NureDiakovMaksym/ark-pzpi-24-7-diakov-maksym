@@ -45,6 +45,9 @@ VerifyRejectedInput(-1m, 1);
 VerifyRejectedInput(1000m, -1);
 Console.WriteLine("PASS: 7 розрахунків і 2 перевірки некоректних даних.");
 
+Console.WriteLine();
+CodeConventions.PresentationExamples.PresentationDemo.Run();
+
 static void VerifyRejectedInput(decimal unitPrice, int quantity)
 {
     var before = new BadProduct { price = unitPrice };
